@@ -44,7 +44,7 @@ and 0.5.1 were published and have no entry below, so their lines say what change
   description listed zero-knowledge selective disclosure as a finished property, which D-01 says
   it is not (fixed in 0.7.1).
 
-## [0.7.7-rc.1] - Unreleased
+## [0.7.7-rc.1] - 2026-12-01
 
 Additive. Nothing existing changes: no function, type, wire format or error variant, and no
 key, signature, projection or proof bytes. The WIT world is unchanged, but the built
