@@ -160,6 +160,15 @@ pub mod purpose {
         /// any other statement the agent signs. Not a settlement receipt: that
         /// is [`VAULT_SETTLEMENT_RECEIPT_V1`], aethel-vault's settlement signer's.
         AGENT_RECEIPT_V1 = b"aethel-core/agent-receipt/v1";
+
+        /// An owner's store copy: signed by the owner's store signing key over
+        /// the copy's `scheme_ver ‖ store_ver ‖ body`.
+        OWNER_STORE_V1 = b"aethel-owner/store/v1";
+        /// An owner's on-chain recovery index copy: signed by the same key over
+        /// the same layout, `scheme_ver ‖ store_ver ‖ body`. A separate
+        /// purpose from [`OWNER_STORE_V1`] so a store signature never passes as
+        /// an index signature, nor the reverse.
+        OWNER_RECOVERY_INDEX_V1 = b"aethel-owner/recovery-index/v1";
     }
 
     #[cfg(test)]
@@ -187,6 +196,8 @@ pub mod purpose {
             "AUTH_REVOCATION_V1",
             "AUTH_DELEGATION_V1",
             "AGENT_RECEIPT_V1",
+            "OWNER_STORE_V1",
+            "OWNER_RECOVERY_INDEX_V1",
         ];
 
         /// Hash the exact registry, byte-length-prefixed so no concatenation
@@ -222,6 +233,8 @@ pub mod purpose {
                 ("AUTH_LOGIN_V1", AUTH_LOGIN_V1),
                 ("AUTH_DELEGATION_V1", AUTH_DELEGATION_V1),
                 ("AGENT_RECEIPT_V1", AGENT_RECEIPT_V1),
+                ("OWNER_STORE_V1", OWNER_STORE_V1),
+                ("OWNER_RECOVERY_INDEX_V1", OWNER_RECOVERY_INDEX_V1),
             ];
             for (name, bytes) in by_hand {
                 let found = ALL.iter().find(|(n, _)| n == name).expect("listed");
@@ -1069,6 +1082,55 @@ mod tests {
             Ok(false),
             "a purpose-separated signature verified under plain (no-context) verify"
         );
+    }
+
+    /// A store copy's signature and a recovery-index copy's signature are not
+    /// interchangeable, in either direction, over the identical message and
+    /// key. Each verifies under its own purpose (the control) and under
+    /// neither the other's nor the empty context.
+    #[test]
+    fn owner_store_and_recovery_index_signatures_do_not_cross_verify() {
+        let id = Identity::generate(ENTROPY).expect("generate");
+        let pk = id.public_key();
+        // scheme_ver || store_ver || body, as the registry docs describe.
+        let msg = b"\x01\x00\x00\x00\x07owner store body bytes";
+
+        let store_sig = id
+            .sign_with_purpose(purpose::OWNER_STORE_V1, msg)
+            .expect("sign store");
+        let index_sig = id
+            .sign_with_purpose(purpose::OWNER_RECOVERY_INDEX_V1, msg)
+            .expect("sign index");
+
+        // Controls: each verifies under its own purpose.
+        assert_eq!(
+            verify_with_purpose(&pk, purpose::OWNER_STORE_V1, msg, &store_sig),
+            Ok(true),
+            "control: a store signature must verify under the store purpose"
+        );
+        assert_eq!(
+            verify_with_purpose(&pk, purpose::OWNER_RECOVERY_INDEX_V1, msg, &index_sig),
+            Ok(true),
+            "control: an index signature must verify under the index purpose"
+        );
+
+        // A store signature is not an index signature, and the reverse.
+        assert_eq!(
+            verify_with_purpose(&pk, purpose::OWNER_RECOVERY_INDEX_V1, msg, &store_sig),
+            Ok(false),
+            "a store signature verified as a recovery-index signature"
+        );
+        assert_eq!(
+            verify_with_purpose(&pk, purpose::OWNER_STORE_V1, msg, &index_sig),
+            Ok(false),
+            "a recovery-index signature verified as a store signature"
+        );
+
+        // Neither verifies under the empty context.
+        assert_eq!(verify(&pk, msg, &store_sig), Ok(false));
+        assert_eq!(verify(&pk, msg, &index_sig), Ok(false));
+        assert_eq!(verify_with_purpose(&pk, &[], msg, &store_sig), Ok(false));
+        assert_eq!(verify_with_purpose(&pk, &[], msg, &index_sig), Ok(false));
     }
 
     /// An empty purpose is byte-identical to plain `sign`/`verify` — pinned

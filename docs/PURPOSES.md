@@ -73,6 +73,8 @@ from every other — a rename or a collision is a visible, reviewed diff, not a 
 | `AUTH_REVOCATION_V1` | `aethel-auth/revocation/v1` | The `Identity`, or an authority | Self-revocation or authority revocation. The statement only; enforcement is the relying party's own directory. |
 | `AUTH_DELEGATION_V1` | `aethel-auth/delegation/v1` | The principal's `Identity` | Granting a delegate scoped, time-bounded authority to act. The generalisation of the vault's spend-policy gate beyond money. |
 | `AGENT_RECEIPT_V1` | `aethel-core/agent-receipt/v1` | The agent's `Identity` | A receipt for an action the agent took. Binds the signature to being a receipt; the statement layout is the application's. Not a settlement receipt. See [Agent receipts](#agent-receipts). |
+| `OWNER_STORE_V1` | `aethel-owner/store/v1` | The owner's store signing key | A store copy, signed over its `scheme_ver ‖ store_ver ‖ body`. See [Owner store and recovery index](#owner-store-and-recovery-index). |
+| `OWNER_RECOVERY_INDEX_V1` | `aethel-owner/recovery-index/v1` | The owner's store signing key | An on-chain recovery index copy, signed over the same layout. A separate purpose, so a store signature never passes as an index signature. See [Owner store and recovery index](#owner-store-and-recovery-index). |
 
 ### Agent receipts
 
@@ -105,6 +107,35 @@ What it is not:
 
 It is registered under `aethel-core` because no other crate owns agent receipts: any crate
 that signs with an `Identity` can use it.
+
+### Owner store and recovery index
+
+`OWNER_STORE_V1` and `OWNER_RECOVERY_INDEX_V1` are for the owner's recovery data: the store
+copy an owner keeps, and the recovery index copy published on chain. Both are signed by the
+owner's store signing key over `scheme_ver ‖ store_ver ‖ body`. The two copies share a key
+and a layout, so without separate purposes a signature on one would verify as a signature on
+the other. Each purpose binds the signature to being that copy: a store signature verifies
+under `OWNER_STORE_V1` and under no other purpose, nor the empty context, and the same holds
+for `OWNER_RECOVERY_INDEX_V1`.
+
+What it covers:
+
+- That the store signing key meant the bytes as a store copy, or as a recovery index copy.
+
+What it leaves to the application:
+
+- **The layout inside `body`**, and what `scheme_ver` and `store_ver` mean. The registry
+  fixes only which bytes are signed and under which purpose.
+- **Freshness.** A signature does not say a copy is current. Rollback to an older, validly
+  signed copy is for the caller to check against `store_ver`.
+
+What it is not:
+
+- **Not an agent's signature.** The signer is the owner's store signing key, not an agent's
+  `Identity` acting on its own behalf.
+
+It is registered under `aethel-owner`, the owner-keys design's own namespace, and defined in
+aethel-core for the same reason as the `VAULT_*` constants: one registry.
 
 ### Why these are defined in aethel-core, not aethel-vault
 
