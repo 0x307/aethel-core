@@ -102,7 +102,7 @@ wasm-bindgen-test = "0.3"
 # working, which is the job that proves zeroization happens in WASM linear
 # memory - losing that to gain the execution proof would be a bad trade.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-wasmtime = { version = "48.0.1", default-features = false, features = ["runtime", "component-model", "cranelift"] }
+wasmtime = { version = "48.0.9", default-features = false, features = ["runtime", "component-model", "cranelift"] }
 
 # A DEV-dependency, deliberately. It exists only so `rand` (itself a
 # dev-dependency) compiles under wasm32 for `wasm-pack test`; this crate uses no
