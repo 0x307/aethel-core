@@ -49,7 +49,8 @@ and 0.5.1 were published and have no entry below, so their lines say what change
 Additive. Nothing existing changes: no function, type, wire format or error variant, and no
 key, signature, projection or proof bytes. The WIT world is unchanged, but the built
 component is not: `registered-purposes` is generated from the registry, so it now returns two
-more entries, and `component.sha256` is re-recorded from CI's Linux build.
+more entries. `component.sha256` is now `fc89505f…`, re-recorded from CI's canonical build of
+`ed73837`.
 
 ### Added
 
