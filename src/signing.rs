@@ -81,7 +81,9 @@ pub const MIN_ENTROPY_BYTES: usize = 32;
 /// **reserved on aethel-vault's behalf**: defining them here, rather than
 /// letting aethel-vault define its own, means there is exactly one registry
 /// to keep in sync rather than two copies that can drift apart. aethel-vault
-/// imports these rather than redefining them.
+/// imports these rather than redefining them. The `aethel-owner/*` constants
+/// (`OWNER_STORE_V1`, `OWNER_RECOVERY_INDEX_V1`) are the owner's store
+/// signing key's, and are registered here for the same reason.
 ///
 /// Every context here is well under `pqc_sig::MAX_CONTEXT_LEN` (255 bytes);
 /// [`Identity::sign_with_purpose`] enforces that bound for any caller-supplied
