@@ -21,10 +21,13 @@ on:
   # Scoped to main deliberately. A bare `push:` fires on every branch, so a push
   # to a PR branch ran this job twice, once per trigger, for identical output.
   # At roughly six minutes it is the slowest job in the matrix, so that was half
-  # its runner cost wasted on every push. `pull_request` already covers branches.
+  # its runner cost wasted on every push.
   push:
     branches: [main]
   pull_request:
+    # PRs into main only. A stacked draft's base is another feature branch, so
+    # it runs no CI; the stack is proven at its integration PR against main.
+    branches: [main]
 
 jobs:
   # The export check is only worth its name if it can be seen failing. This job

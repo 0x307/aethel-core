@@ -44,6 +44,39 @@ and 0.5.1 were published and have no entry below, so their lines say what change
   description listed zero-knowledge selective disclosure as a finished property, which D-01 says
   it is not (fixed in 0.7.1).
 
+## [0.7.7-rc.1] - Unreleased
+
+Additive. Nothing existing changes: no function, type, wire format or error variant, and no
+key, signature, projection or proof bytes. The WIT world is unchanged, but the built
+component is not: `registered-purposes` is generated from the registry, so it now returns two
+more entries. `component.sha256` is now `fc89505f…`, re-recorded from CI's canonical build of
+`ed73837`.
+
+### Added
+
+- **Two purposes for the owner's recovery data**, `signing::purpose::OWNER_STORE_V1`
+  (`aethel-owner/store/v1`) and `OWNER_RECOVERY_INDEX_V1` (`aethel-owner/recovery-index/v1`).
+  Both are signed by the owner's store signing key over a copy's `scheme_ver ‖ store_ver ‖
+  body`. They are separate so a store signature never verifies as a recovery-index signature,
+  nor the reverse; a test proves both directions, with the control that each verifies under
+  its own purpose and neither under the empty context. Both are in
+  [`docs/PURPOSES.md`](./docs/PURPOSES.md).
+
+### Fixed
+
+- **`cargo deny --all-features check` passes again.** It failed on `main` with eight wasmtime
+  advisories, RUSTSEC-2026-0566, -0567, -0568, -0569, -0570, -0571, -0572 and -0573, all
+  reached through the `wasmtime` 48.0.8 dev-dependency. The requirement is now 48.0.9 (the
+  lockfile resolves 48.0.10), which fixes all eight, and `deny.toml` still has `ignore = []`.
+  wasmtime is a dev-dependency used by `tests/component_execution.rs` only, so no shipped code
+  or published dependency changes.
+
+### Changed
+
+- **The `component` workflow now runs on pull requests into `main` only**, as `ci.yml` already
+  did. A stacked draft's base is another feature branch, so it runs no CI; the stack is proven
+  at its integration pull request against `main`.
+
 ## [0.7.6] - 2026-11-16
 
 A patch release. `signing::verify`, `verify_with_purpose`, `Identity` and `IdentityError` are
