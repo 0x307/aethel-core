@@ -217,6 +217,43 @@ Every composite signature is low-S, and `verify_composite_with_purpose` uses pqc
 signature to make an identifier only if it passed that verifier. The rule above still holds: a
 key must never sign under a purpose other than the one it was invoked for.
 
+## JWS signatures
+
+These are for JOSE only: they let an identity sign a JWS (RFC 9964 for `ML-DSA-65`,
+`draft-ietf-jose-pq-composite-sigs-07` for `ML-DSA-65-ES256`) that a standard verifier
+accepts, such as the SD-JWTs in Aethel JOSE profile v0. The calls are `Identity::sign_jws` and
+`signing::verify_jws` (always available), and `Identity::sign_composite_jws` and
+`signing::verify_composite_jws` (feature `composite`).
+
+Each signs exactly the JWS signing input, `BASE64URL(header) || '.' || BASE64URL(payload)`,
+with an empty ML-DSA context (and, for the composite, an empty composite context and no
+purpose prefix). There is no purpose. Statement types are told apart by the protected header's
+`typ`, which the signature covers, so **a caller must check `typ` exactly** after verifying,
+the same as it would check a purpose.
+
+**The guard.** All four functions refuse any input that is not shaped like a JWS signing input:
+non-empty, every byte in the base64url alphabet (`A-Z a-z 0-9 - _`) except exactly one `.`, and
+neither side of the `.` empty. Sign returns `IdentityError::InvalidInputLength`; verify returns
+`VerifyError::NotJwsSigningInput`, before any key is parsed. The guard is what keeps a JWS
+signature from ever being a native statement signature, and the reverse:
+
+- a native composite message is `LP(purpose) || message`, and `LP` starts with a `0x00` byte
+  (the purpose is at most 255 bytes, so its `u32` length has a zero high byte), which is not in
+  the alphabet;
+- a native pure signature uses a non-empty ML-DSA context, and a JWS uses the empty one, so the
+  signatures do not verify as each other even over the same bytes.
+
+So a signature from `sign_with_purpose` or `sign_composite_with_purpose` never verifies as a
+JWS, and a JWS signature never verifies under a registered purpose. The tests cover both
+directions for both algorithms. `Identity::sign` also signs with the empty context, so it
+produces the same bytes as `sign_jws` for a JWS-shaped input; use `sign_jws`, which refuses
+anything else.
+
+Both signers are deterministic, and every composite JWS signature is low-S.
+`verify_composite_jws` uses pqc-sig's `verify_strict` and refuses a high-S signature, so each
+JWS has one accepted encoding; `verify_jws` is likewise strict (it returns an `Err` for every
+refusal).
+
 ## Bound: `MAX_CONTEXT_LEN`
 
 `pqc_sig::MAX_CONTEXT_LEN` is 255 bytes. `Identity::sign_with_purpose` and

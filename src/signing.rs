@@ -424,6 +424,27 @@ impl Identity {
             .map_err(|_| IdentityError::SerializationError)
     }
 
+    /// Sign a JWS signing input with `ML-DSA-65` (RFC 9964): the ML-DSA-65
+    /// signature over exactly `signing_input` with an **empty** context.
+    ///
+    /// `signing_input` must be `BASE64URL(header) || '.' || BASE64URL(payload)`
+    /// in shape: non-empty, only the base64url alphabet plus exactly one `.`,
+    /// neither part empty. Anything else is refused with
+    /// `IdentityError::InvalidInputLength`. That guard is what keeps a JWS
+    /// signature from ever being a native statement signature; see
+    /// `docs/PURPOSES.md`, "JWS signatures". Deterministic. Verify with
+    /// [`verify_jws`].
+    ///
+    /// This is for JOSE only. There is no purpose: statement types are told
+    /// apart by the protected header's `typ`, which the signature covers, and
+    /// the caller must check `typ` exactly.
+    pub fn sign_jws(&self, signing_input: &[u8]) -> Result<Vec<u8>, IdentityError> {
+        if !is_jws_signing_input(signing_input) {
+            return Err(IdentityError::InvalidInputLength);
+        }
+        self.sign(signing_input)
+    }
+
     /// Derive this identity's PLP projection at context `tau` (A-1).
     ///
     /// This is the native `signing::Identity` → PLP bridge the gap analysis
@@ -560,10 +581,52 @@ pub fn verify_with_purpose(
     }
 }
 
+/// Whether `input` has the shape of a JWS signing input,
+/// `BASE64URL(header) || '.' || BASE64URL(payload)`: non-empty, every byte in
+/// `A-Z a-z 0-9 - _` except exactly one `.`, and neither side of it empty.
+///
+/// A native composite message starts with `LP(purpose)`, whose first byte is
+/// `0x00`, and a native pure signature uses a non-empty ML-DSA context, so
+/// neither can be a valid JWS input and a JWS signature cannot be a native one.
+pub(crate) fn is_jws_signing_input(input: &[u8]) -> bool {
+    let mut dots = 0usize;
+    let mut dot_at = 0usize;
+    for (i, &b) in input.iter().enumerate() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' => {}
+            b'.' => {
+                dots += 1;
+                dot_at = i;
+            }
+            _ => return false,
+        }
+    }
+    dots == 1 && dot_at > 0 && dot_at + 1 < input.len()
+}
+
+/// Verify a signature made with [`Identity::sign_jws`], refusing with an `Err`
+/// on any failure.
+///
+/// Checks the ML-DSA-65 signature over exactly `signing_input` with an empty
+/// context. A `signing_input` that is not shaped like a JWS signing input is
+/// refused with `VerifyError::NotJwsSigningInput` before any key is parsed.
+/// The caller must check the protected header's `typ` exactly; see
+/// `docs/PURPOSES.md`, "JWS signatures".
+pub fn verify_jws(
+    public_key: &[u8],
+    signing_input: &[u8],
+    signature: &[u8],
+) -> Result<(), VerifyError> {
+    if !is_jws_signing_input(signing_input) {
+        return Err(VerifyError::NotJwsSigningInput);
+    }
+    verify_strict(public_key, signing_input, signature)
+}
+
 #[cfg(feature = "composite")]
 mod composite;
 #[cfg(feature = "composite")]
-pub use composite::verify_composite_with_purpose;
+pub use composite::{verify_composite_jws, verify_composite_with_purpose};
 
 // ── Strict verification (CORE-04) ─────────────────────────────────────────────
 
@@ -590,6 +653,10 @@ pub enum VerifyError {
     /// (feature `composite`), which has no empty-purpose form; the pure
     /// ML-DSA verifiers accept an empty purpose.
     EmptyPurpose,
+    /// The input is not shaped like a JWS signing input
+    /// (`BASE64URL(header) || '.' || BASE64URL(payload)`). Refused by
+    /// [`verify_jws`] and `verify_composite_jws` (feature `composite`).
+    NotJwsSigningInput,
 }
 
 impl core::fmt::Display for VerifyError {
@@ -600,6 +667,7 @@ impl core::fmt::Display for VerifyError {
             VerifyError::PurposeTooLong => "purpose longer than 255 bytes",
             VerifyError::BadSignature => "signature does not verify",
             VerifyError::EmptyPurpose => "purpose is empty",
+            VerifyError::NotJwsSigningInput => "not a JWS signing input",
         })
     }
 }
@@ -1723,4 +1791,143 @@ mod strict_verify_tests {
         // Control: the untruncated inputs verify.
         assert_eq!(verify_strict(&pk, b"m", &sig), Ok(()));
     }
+}
+
+#[cfg(test)]
+pub(crate) mod jws_tests {
+    use super::*;
+    use alloc::vec;
+    use sha2::{Digest, Sha256};
+
+    const ENTROPY: &[u8; 32] = b"deterministic entropy for tests!";
+    /// `{"alg":"ML-DSA-65"}` . `{}`
+    const JWS_INPUT: &[u8] = b"eyJhbGciOiJNTC1EU0EtNjUifQ.e30";
+
+    /// Inputs the guard must refuse. Shared with the composite tests.
+    pub(crate) fn bad_inputs() -> Vec<(&'static str, Vec<u8>)> {
+        vec![
+            ("empty", b"".to_vec()),
+            ("no dot", b"eyJhbGciOiJNTC1EU0EtNjUifQe30".to_vec()),
+            ("two dots", b"eyJhbGciOiJ.NTC1EU0EtNjUifQ.e30".to_vec()),
+            ("only a dot", b".".to_vec()),
+            ("empty header", b".e30".to_vec()),
+            ("empty payload", b"eyJhbGciOiJNTC1EU0EtNjUifQ.".to_vec()),
+            ("pad", b"eyJhbGciOiJNTC1EU0EtNjUifQ==.e30".to_vec()),
+            ("space", b"eyJhbGciOiJ NTC1.e30".to_vec()),
+            ("plus", b"eyJhbGciOiJ+NTC1.e30".to_vec()),
+            ("slash", b"eyJhbGciOiJ/NTC1.e30".to_vec()),
+            ("non-ascii", "eyJhbGci\u{e9}.e30".as_bytes().to_vec()),
+            ("lone high byte", b"eyJhbGci\xff.e30".to_vec()),
+            (
+                "leading 0x00",
+                b"\x00eyJhbGciOiJNTC1EU0EtNjUifQ.e30".to_vec(),
+            ),
+            ("native shape", {
+                // LP(purpose) || message, as a native composite message is built.
+                let mut m = (purpose::AUTH_LOGIN_V1.len() as u32).to_be_bytes().to_vec();
+                m.extend_from_slice(purpose::AUTH_LOGIN_V1);
+                m.extend_from_slice(JWS_INPUT);
+                m
+            }),
+        ]
+    }
+
+    #[test]
+    fn the_guard_accepts_a_real_input_and_refuses_the_rest() {
+        assert!(is_jws_signing_input(JWS_INPUT)); // control
+        assert!(is_jws_signing_input(b"a.b"));
+        assert!(is_jws_signing_input(b"A-_9z.0-_"));
+        for (name, input) in bad_inputs() {
+            assert!(!is_jws_signing_input(&input), "{name} must be refused");
+        }
+    }
+
+    #[test]
+    fn sign_and_verify_jws_refuse_every_bad_input() {
+        let id = Identity::generate(ENTROPY).unwrap();
+        let pk = id.public_key();
+        // Control: a real input signs and verifies.
+        let sig = id.sign_jws(JWS_INPUT).unwrap();
+        verify_jws(&pk, JWS_INPUT, &sig).unwrap();
+        for (name, input) in bad_inputs() {
+            assert_eq!(
+                id.sign_jws(&input),
+                Err(IdentityError::InvalidInputLength),
+                "{name}"
+            );
+            // Even a signature that is valid over the bad bytes is refused.
+            let native = id.sign(&input).unwrap();
+            assert_eq!(
+                verify_jws(&pk, &input, &native),
+                Err(VerifyError::NotJwsSigningInput),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn sign_jws_is_the_rfc_9964_signature_and_verifies_under_pqc_sig() {
+        let id = Identity::generate(ENTROPY).unwrap();
+        let sig = id.sign_jws(JWS_INPUT).unwrap();
+        let pk = SigPublicKey {
+            algorithm: pqc_sig::SigAlgorithm::MlDsa65,
+            bytes: id.public_key(),
+        };
+        let s = Signature {
+            algorithm: pqc_sig::SigAlgorithm::MlDsa65,
+            bytes: sig.clone(),
+        };
+        MlDsa65Keypair::verify_ctx(&pk, &[], JWS_INPUT, &s).unwrap();
+        // Control: a different input does not verify.
+        assert!(MlDsa65Keypair::verify_ctx(&pk, &[], b"eyJ.e31", &s).is_err());
+        verify_jws(&id.public_key(), JWS_INPUT, &sig).unwrap();
+        assert_eq!(
+            verify_jws(&id.public_key(), b"eyJ.e31", &sig),
+            Err(VerifyError::BadSignature)
+        );
+    }
+
+    #[test]
+    fn native_pure_signatures_never_verify_as_jws_and_back() {
+        let id = Identity::generate(ENTROPY).unwrap();
+        let pk = id.public_key();
+        let jws = id.sign_jws(JWS_INPUT).unwrap();
+        // Controls.
+        verify_jws(&pk, JWS_INPUT, &jws).unwrap();
+        for (name, p) in purpose::ALL {
+            let native = id.sign_with_purpose(p, JWS_INPUT).unwrap();
+            verify_strict_with_purpose(&pk, p, JWS_INPUT, &native).unwrap();
+            // Native over a valid JWS input never verifies as a JWS.
+            assert_eq!(
+                verify_jws(&pk, JWS_INPUT, &native),
+                Err(VerifyError::BadSignature),
+                "{name}"
+            );
+            // A JWS signature never verifies under any registered purpose.
+            assert!(
+                verify_strict_with_purpose(&pk, p, JWS_INPUT, &jws).is_err(),
+                "{name}"
+            );
+            assert!(
+                !verify_with_purpose(&pk, p, JWS_INPUT, &jws).unwrap(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn sign_jws_is_deterministic_and_pinned() {
+        let id = Identity::generate(ENTROPY).unwrap();
+        let a = id.sign_jws(JWS_INPUT).unwrap();
+        assert_eq!(a, id.sign_jws(JWS_INPUT).unwrap());
+        assert_ne!(
+            a,
+            id.sign_jws(b"eyJhbGciOiJNTC1EU0EtNjUifQ.e31").unwrap(),
+            "control: the fingerprint depends on the input"
+        );
+        assert_eq!(hex::encode(Sha256::digest(&a)), PINNED_JWS_SIGNATURE_SHA256);
+    }
+
+    const PINNED_JWS_SIGNATURE_SHA256: &str =
+        "72a73c486e6b84e50887a0618e85f4c2d4f9d12d5da01530356c8bc8e17022b3";
 }

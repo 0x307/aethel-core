@@ -104,6 +104,8 @@ integration tests + 1 doctest, all passing on default features):
 | `identity_error` | Mirror of the WIT `identity-error` variant, plus checked wrappers | Default |
 | `puf` | SRAM PUF fuzzy extractor — BCH(1023,512,55) over GF(2^10), research code | Non-default (`puf` feature) |
 
+Not behind a feature: `Identity::sign_jws` and `signing::verify_jws` sign and verify exactly a JWS signing input with `ML-DSA-65` and an empty context (RFC 9964), for JOSE only, with the same input guard as the composite pair. See [JWS signatures](docs/PURPOSES.md#jws-signatures).
+
 ### Which type do I hold? (X-2)
 
 | Role | Type | Notes |
@@ -123,7 +125,7 @@ See [`docs/PURPOSES.md`](docs/PURPOSES.md) for the full purpose-bytes registry
 |---------|---------|-------------|
 | `std` | ✅ Yes | Standard library support, heap allocation. |
 | `component` | ❌ No | Builds the WebAssembly Component Model adapter implementing the `aethel:core` WIT world. The one WASM artifact; see [The WASM Component](#the-wasm-component-l1-boundary). |
-| `composite` | ❌ No | `Identity::composite_public_key`, `Identity::sign_composite_with_purpose` and `signing::verify_composite_with_purpose`: `ML-DSA-65-ES256` composite signing (`draft-ietf-jose-pq-composite-sigs-07`) with the identity's own ML-DSA key plus a caller-supplied P-256 key, purpose bound as `LP(purpose) ‖ message`, low-S, strict verification. Not part of `component`. See [`docs/PURPOSES.md`](docs/PURPOSES.md#composite-signatures-feature-composite). |
+| `composite` | ❌ No | `Identity::composite_public_key`, `Identity::sign_composite_with_purpose` and `signing::verify_composite_with_purpose`: `ML-DSA-65-ES256` composite signing (`draft-ietf-jose-pq-composite-sigs-07`) with the identity's own ML-DSA key plus a caller-supplied P-256 key, purpose bound as `LP(purpose) ‖ message`, low-S, strict verification. Also `Identity::sign_composite_jws` and `signing::verify_composite_jws`: the composite over exactly a JWS signing input, no purpose. Not part of `component`. See [`docs/PURPOSES.md`](docs/PURPOSES.md#composite-signatures-feature-composite) and [JWS signatures](docs/PURPOSES.md#jws-signatures). |
 | `enclave` | ❌ No | Does nothing since 0.7.6; kept so manifests that name it still resolve. Its C sources never built and were removed (see [What runs today vs. what is designed](#what-runs-today-vs-what-is-designed)). |
 | `puf` | ❌ No | Compiles the `puf` module (SRAM PUF fuzzy extraction). Research only, and not reachable through the `aethel:core` WIT world. |
 
