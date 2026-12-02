@@ -44,7 +44,7 @@ and 0.5.1 were published and have no entry below, so their lines say what change
   description listed zero-knowledge selective disclosure as a finished property, which D-01 says
   it is not (fixed in 0.7.1).
 
-## [0.7.8] - Unreleased
+## [0.7.8] - 2026-12-02
 
 The first final release since 0.7.6. It carries everything in 0.7.7-rc.1, below, plus
 composite signing. Additive: nothing existing changes.
