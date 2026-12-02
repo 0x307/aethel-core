@@ -44,7 +44,7 @@ and 0.5.1 were published and have no entry below, so their lines say what change
   description listed zero-knowledge selective disclosure as a finished property, which D-01 says
   it is not (fixed in 0.7.1).
 
-## [0.7.9] - Unreleased
+## [0.7.9] - 2026-12-02
 
 A final release. Additive: nothing existing changes. The component's code is unchanged, but
 its bytes change with the version: `component.sha256` is now `41b14954…`, re-recorded from
