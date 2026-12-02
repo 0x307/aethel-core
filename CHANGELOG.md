@@ -44,7 +44,9 @@ and 0.5.1 were published and have no entry below, so their lines say what change
   description listed zero-knowledge selective disclosure as a finished property, which D-01 says
   it is not (fixed in 0.7.1).
 
-## [Unreleased]
+## [0.7.9] - Unreleased
+
+A final release. Additive: nothing existing changes, the component is unchanged.
 
 ### Added
 
