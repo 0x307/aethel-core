@@ -44,6 +44,22 @@ and 0.5.1 were published and have no entry below, so their lines say what change
   description listed zero-knowledge selective disclosure as a finished property, which D-01 says
   it is not (fixed in 0.7.1).
 
+## [Unreleased]
+
+### Added
+
+- **JWS signing through `Identity`**, for JOSE only. `Identity::sign_jws` and
+  `signing::verify_jws` (always available) sign and verify exactly a JWS signing input with
+  `ML-DSA-65` and an empty context (RFC 9964). `Identity::sign_composite_jws` and
+  `signing::verify_composite_jws` (feature `composite`) do the same for `ML-DSA-65-ES256`,
+  exactly as draft-ietf-jose-pq-composite-sigs-07 defines it, with no purpose prefix. Signing is
+  deterministic and every composite signature is low-S. All four refuse any input that is not
+  `BASE64URL(header) || '.' || BASE64URL(payload)` in shape, so a JWS signature can never be a
+  native statement signature and the reverse. The caller must check the protected header's
+  `typ` exactly. See [`docs/PURPOSES.md`](./docs/PURPOSES.md#jws-signatures).
+- **`signing::VerifyError::NotJwsSigningInput`**, returned by the two JWS verifiers. The enum
+  is `#[non_exhaustive]`. The signers return `IdentityError::InvalidInputLength`.
+
 ## [0.7.8] - 2026-12-02
 
 The first final release since 0.7.6. It carries everything in 0.7.7-rc.1, below, plus
