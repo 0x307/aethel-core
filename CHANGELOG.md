@@ -44,6 +44,33 @@ and 0.5.1 were published and have no entry below, so their lines say what change
   description listed zero-knowledge selective disclosure as a finished property, which D-01 says
   it is not (fixed in 0.7.1).
 
+## [0.7.8] - Unreleased
+
+The first final release since 0.7.6. It carries everything in 0.7.7-rc.1, below, plus
+composite signing. Additive: nothing existing changes.
+
+### Added
+
+- **Composite signing through `Identity`**, behind the new non-default `composite` feature
+  (`pqc-sig/jose-composite` and `p256`). `Identity::composite_public_key(&p256::SecretKey)`
+  returns pqc-sig's `CompositePublicKey` (2017 bytes), `Identity::sign_composite_with_purpose`
+  signs `LP(purpose) ‖ message` as `ML-DSA-65-ES256` (draft-ietf-jose-pq-composite-sigs-07 over
+  RFC 10073), and `signing::verify_composite_with_purpose` verifies with pqc-sig's
+  `verify_strict`. The ML-DSA half equals `Identity::public_key()`, the seed stays private,
+  signatures are deterministic and low-S, and an empty or over-long purpose is refused. See
+  [`docs/PURPOSES.md`](./docs/PURPOSES.md).
+- **`signing::VerifyError::EmptyPurpose`**, returned only by the composite verifier. The enum is
+  `#[non_exhaustive]`.
+
+### Changed
+
+- **`pqc-sig` requirement raised from 0.5 to 0.5.3**, which carries `jose-composite`. The
+  lockfile moves with it (pqc-sig 0.5.3, `ctutils` 0.4.8). A component built against the new
+  lockfile differs from the one recorded in `component.sha256` even with no source change.
+  `component.sha256` is now `c2a1079a…`, re-recorded from CI's canonical build of `89b8608`. The `composite` feature itself adds
+  nothing to the component: the same source builds to the same bytes with the feature code
+  present and absent.
+
 ## [0.7.7-rc.1] - 2026-12-01
 
 Additive. Nothing existing changes: no function, type, wire format or error variant, and no
