@@ -123,6 +123,7 @@ See [`docs/PURPOSES.md`](docs/PURPOSES.md) for the full purpose-bytes registry
 |---------|---------|-------------|
 | `std` | ✅ Yes | Standard library support, heap allocation. |
 | `component` | ❌ No | Builds the WebAssembly Component Model adapter implementing the `aethel:core` WIT world. The one WASM artifact; see [The WASM Component](#the-wasm-component-l1-boundary). |
+| `composite` | ❌ No | `Identity::composite_public_key`, `Identity::sign_composite_with_purpose` and `signing::verify_composite_with_purpose`: `ML-DSA-65-ES256` composite signing (`draft-ietf-jose-pq-composite-sigs-07`) with the identity's own ML-DSA key plus a caller-supplied P-256 key, purpose bound as `LP(purpose) ‖ message`, low-S, strict verification. Not part of `component`. See [`docs/PURPOSES.md`](docs/PURPOSES.md#composite-signatures-feature-composite). |
 | `enclave` | ❌ No | Does nothing since 0.7.6; kept so manifests that name it still resolve. Its C sources never built and were removed (see [What runs today vs. what is designed](#what-runs-today-vs-what-is-designed)). |
 | `puf` | ❌ No | Compiles the `puf` module (SRAM PUF fuzzy extraction). Research only, and not reachable through the `aethel:core` WIT world. |
 

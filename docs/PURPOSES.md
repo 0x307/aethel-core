@@ -187,6 +187,36 @@ A consumer crate outside this repository follows the same rule and registers her
 4. Never reuse an existing purpose's bytes for a new meaning. If a purpose's meaning must
    change, mint `v2` and keep `v1` reserved (do not repurpose it).
 
+## Composite signatures (feature `composite`)
+
+With the non-default `composite` feature, an `Identity` also signs as `ML-DSA-65-ES256`
+(`draft-ietf-jose-pq-composite-sigs-07` over RFC 10073, through pqc-sig's `jose-composite`):
+the identity's own ML-DSA-65 key plus a P-256 key the caller holds. The calls are
+`Identity::composite_public_key`, `Identity::sign_composite_with_purpose` and
+`signing::verify_composite_with_purpose`. The ML-DSA half of the composite public key is
+byte-for-byte `Identity::public_key()`, and the ML-DSA seed is read inside aethel-core and never
+exposed.
+
+The purpose cannot ride in the ML-DSA context the way it does above: the draft requires the
+composite's own context to stay empty, and RFC 10073 fixes the ML-DSA context to the composite
+label. So the purpose is bound into the message:
+
+```text
+M         = LP(purpose) || message         LP(x) = len(x) as u32 big-endian || x
+signature = ML-DSA-65-ES256.Sign(M)        (pqc-sig CompositeKeypair::sign)
+```
+
+The length prefix is the same as aethel-auth's `push_len_prefixed`, so `(purpose, message)`
+splits one way only. An empty purpose is refused (`IdentityError::InvalidInputLength` on sign,
+`VerifyError::EmptyPurpose` on verify), and so is one over `MAX_CONTEXT_LEN` (below). A
+composite signature and a pure `sign_with_purpose` signature are different lengths and
+constructions, and neither verifies as the other.
+
+Every composite signature is low-S, and `verify_composite_with_purpose` uses pqc-sig's
+`verify_strict`, which refuses high-S, so a signature has one accepted encoding. Hash a
+signature to make an identifier only if it passed that verifier. The rule above still holds: a
+key must never sign under a purpose other than the one it was invoked for.
+
 ## Bound: `MAX_CONTEXT_LEN`
 
 `pqc_sig::MAX_CONTEXT_LEN` is 255 bytes. `Identity::sign_with_purpose` and
