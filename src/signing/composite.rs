@@ -43,7 +43,7 @@ use pqc_sig::jose::{CompositeKeypair, CompositePublicKey};
 use pqc_sig::SigError;
 use zeroize::{Zeroize, Zeroizing};
 
-use super::{Identity, VerifyError};
+use super::{is_jws_signing_input, Identity, VerifyError};
 use crate::identity_error::IdentityError;
 
 /// `LP(purpose) || message`, the message the composite signs.
@@ -124,6 +124,59 @@ impl Identity {
         let m = bound_message(purpose, message);
         kp.sign(&m).map_err(|_| IdentityError::SerializationError)
     }
+
+    /// Sign a JWS signing input as an `ML-DSA-65-ES256` composite, exactly as
+    /// `draft-ietf-jose-pq-composite-sigs-07` defines it.
+    ///
+    /// Signs exactly `signing_input` (no purpose prefix, empty composite
+    /// context), with the ML-DSA half from this identity and the ECDSA half
+    /// from `es256`. Deterministic and always low-S. `signing_input` must be
+    /// shaped `BASE64URL(header) || '.' || BASE64URL(payload)` (non-empty,
+    /// base64url alphabet plus exactly one `.`, neither side empty), else
+    /// `IdentityError::InvalidInputLength`. That guard keeps a JWS signature
+    /// from ever being a native statement signature. Verify with
+    /// [`verify_composite_jws`].
+    ///
+    /// For JOSE only: there is no purpose, the protected header's `typ`
+    /// separates statement types, and the caller must check `typ` exactly.
+    /// See `docs/PURPOSES.md`, "JWS signatures".
+    pub fn sign_composite_jws(
+        &self,
+        es256: &p256::SecretKey,
+        signing_input: &[u8],
+    ) -> Result<Vec<u8>, IdentityError> {
+        if !is_jws_signing_input(signing_input) {
+            return Err(IdentityError::InvalidInputLength);
+        }
+        let kp = self.composite_keypair(es256)?;
+        kp.sign(signing_input)
+            .map_err(|_| IdentityError::SerializationError)
+    }
+}
+
+/// Verify a signature made with [`Identity::sign_composite_jws`].
+///
+/// `public_key` is the 2017-byte composite public key. Uses pqc-sig's
+/// `verify_strict` over exactly `signing_input`: both halves must verify and a
+/// high-S ECDSA half is refused. A `signing_input` that is not shaped like a
+/// JWS signing input is refused with `VerifyError::NotJwsSigningInput` before
+/// the key is parsed. Every refusal is an `Err`. The caller must check the
+/// protected header's `typ` exactly.
+pub fn verify_composite_jws(
+    public_key: &[u8],
+    signing_input: &[u8],
+    signature: &[u8],
+) -> Result<(), VerifyError> {
+    if !is_jws_signing_input(signing_input) {
+        return Err(VerifyError::NotJwsSigningInput);
+    }
+    let pk =
+        CompositePublicKey::from_bytes(public_key).map_err(|_| VerifyError::InvalidPublicKey)?;
+    pk.verify_strict(signing_input, signature)
+        .map_err(|e| match e {
+            SigError::InvalidSignature(_) => VerifyError::MalformedSignature,
+            _ => VerifyError::BadSignature,
+        })
 }
 
 /// Verify a signature made with [`Identity::sign_composite_with_purpose`].
@@ -514,4 +567,228 @@ mod tests {
             id.sign_with_purpose(purpose::AUTH_LOGIN_V1, MSG).unwrap()
         );
     }
+
+    // ── JWS signing (sign_composite_jws / verify_composite_jws) ──
+
+    use crate::signing::jws_tests::bad_inputs;
+    use pqc_sig::jose::jws::verify_compact_strict;
+    use pqc_sig::jose::AkpJwk;
+
+    /// `{"alg":"ML-DSA-65-ES256"}` . `{}`
+    const JWS_INPUT: &[u8] = b"eyJhbGciOiJNTC1EU0EtNjUtRVMyNTYifQ.e30";
+
+    fn b64url(bytes: &[u8]) -> String {
+        const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        let mut out = String::new();
+        for chunk in bytes.chunks(3) {
+            let n = (chunk[0] as u32) << 16
+                | (*chunk.get(1).unwrap_or(&0) as u32) << 8
+                | *chunk.get(2).unwrap_or(&0) as u32;
+            for i in 0..=chunk.len() {
+                out.push(A[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            }
+        }
+        out
+    }
+
+    fn jws_setup() -> (Identity, p256::SecretKey, Vec<u8>, Vec<u8>) {
+        let id = Identity::generate(ENTROPY).unwrap();
+        let k = es256(0x40);
+        let pk = id.composite_public_key(&k).as_bytes().to_vec();
+        let sig = id.sign_composite_jws(&k, JWS_INPUT).unwrap();
+        (id, k, pk, sig)
+    }
+
+    #[test]
+    fn jws_composite_interops_with_pqc_sig_verify_strict() {
+        let (id, k, pk_bytes, sig) = jws_setup();
+        let pk = CompositePublicKey::from_bytes(&pk_bytes).unwrap();
+        pk.verify_strict(JWS_INPUT, &sig).unwrap();
+        // Its public key is composite_public_key's.
+        assert_eq!(pk_bytes, id.composite_public_key(&k).as_bytes());
+        verify_composite_jws(&pk_bytes, JWS_INPUT, &sig).unwrap();
+        // Control: other bytes do not verify, in either verifier.
+        assert!(pk.verify_strict(b"eyJ.e31", &sig).is_err());
+        assert_eq!(
+            verify_composite_jws(&pk_bytes, b"eyJ.e31", &sig),
+            Err(VerifyError::BadSignature)
+        );
+        // No purpose prefix: the bound form does not verify.
+        assert!(pk
+            .verify_strict(&bound_message(purpose::AUTH_LOGIN_V1, JWS_INPUT), &sig)
+            .is_err());
+    }
+
+    #[test]
+    fn jws_composite_is_a_real_compact_jws_for_pqc_sig() {
+        let id = Identity::generate(ENTROPY).unwrap();
+        let k = es256(0x40);
+        let header = b64url(br#"{"alg":"ML-DSA-65-ES256"}"#);
+        let input = format!("{header}.{}", b64url(br#"{"hello":1}"#));
+        let sig = id.sign_composite_jws(&k, input.as_bytes()).unwrap();
+        let token = format!("{input}.{}", b64url(&sig));
+        let jwk = AkpJwk::from_composite_public(&id.composite_public_key(&k));
+        let v = verify_compact_strict(&jwk, &token).unwrap();
+        assert_eq!(v.payload, br#"{"hello":1}"#);
+        // Control: a tampered payload fails.
+        let bad = format!("{header}.{}.{}", b64url(br#"{"hello":2}"#), b64url(&sig));
+        assert!(verify_compact_strict(&jwk, &bad).is_err());
+    }
+
+    #[test]
+    fn jws_pure_is_a_real_compact_jws_for_pqc_sig() {
+        let id = Identity::generate(ENTROPY).unwrap();
+        let header = b64url(br#"{"alg":"ML-DSA-65"}"#);
+        assert_eq!(header, "eyJhbGciOiJNTC1EU0EtNjUifQ");
+        let input = format!("{header}.{}", b64url(br#"{"hello":1}"#));
+        let sig = id.sign_jws(input.as_bytes()).unwrap();
+        let token = format!("{input}.{}", b64url(&sig));
+        let pk = pqc_sig::SigPublicKey {
+            algorithm: pqc_sig::SigAlgorithm::MlDsa65,
+            bytes: id.public_key(),
+        };
+        let jwk = AkpJwk::from_ml_dsa_65_public(&pk).unwrap();
+        let v = verify_compact_strict(&jwk, &token).unwrap();
+        assert_eq!(v.payload, br#"{"hello":1}"#);
+        let bad = format!("{header}.{}.{}", b64url(br#"{"hello":2}"#), b64url(&sig));
+        assert!(verify_compact_strict(&jwk, &bad).is_err());
+    }
+
+    #[test]
+    fn jws_composite_and_native_composite_never_verify_as_each_other() {
+        let (id, k, pk, jws) = jws_setup();
+        // Control: the JWS signature verifies as a JWS.
+        verify_composite_jws(&pk, JWS_INPUT, &jws).unwrap();
+        for (name, p) in purpose::ALL {
+            // Native over the same valid JWS input, as the message.
+            let native = id.sign_composite_with_purpose(&k, p, JWS_INPUT).unwrap();
+            verify_composite_with_purpose(&pk, p, JWS_INPUT, &native).unwrap(); // control
+            assert_eq!(
+                verify_composite_jws(&pk, JWS_INPUT, &native),
+                Err(VerifyError::BadSignature),
+                "{name}"
+            );
+            // A JWS signature under any registered purpose.
+            assert!(
+                verify_composite_with_purpose(&pk, p, JWS_INPUT, &jws).is_err(),
+                "{name}"
+            );
+            // The bytes a native signature covers are not a JWS input.
+            let bound = bound_message(p, JWS_INPUT);
+            assert_eq!(
+                verify_composite_jws(&pk, &bound, &native),
+                Err(VerifyError::NotJwsSigningInput),
+                "{name}"
+            );
+        }
+        // Pure JWS and composite JWS differ and do not verify as each other.
+        let pure = id.sign_jws(JWS_INPUT).unwrap();
+        assert_ne!(pure.len(), jws.len());
+        assert!(verify_composite_jws(&pk, JWS_INPUT, &pure).is_err());
+        crate::signing::verify_jws(&id.public_key(), JWS_INPUT, &pure).unwrap(); // control
+        assert!(crate::signing::verify_jws(&id.public_key(), JWS_INPUT, &jws).is_err());
+        assert!(crate::signing::verify_jws(
+            &id.public_key(),
+            JWS_INPUT,
+            &jws[..ML_DSA_65_SIGNATURE_LEN]
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn jws_composite_guard_refuses_every_bad_input() {
+        let (id, k, pk, jws) = jws_setup();
+        verify_composite_jws(&pk, JWS_INPUT, &jws).unwrap(); // control
+        let kp = id.composite_keypair(&k).unwrap();
+        for (name, input) in bad_inputs() {
+            assert_eq!(
+                id.sign_composite_jws(&k, &input),
+                Err(IdentityError::InvalidInputLength),
+                "{name}"
+            );
+            // A signature that is valid over the bad bytes (made by pqc-sig directly).
+            let valid_over_bad = kp.sign(&input).unwrap();
+            assert_eq!(
+                verify_composite_jws(&pk, &input, &valid_over_bad),
+                Err(VerifyError::NotJwsSigningInput),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn jws_composite_is_low_s_and_strict() {
+        let id = identity(5);
+        let k = es256(0x10);
+        let pk = id.composite_public_key(&k);
+        for i in 0..8u8 {
+            let input = format!("{}.{}", b64url(&[i; 9]), b64url(&[i ^ 0x55; 7]));
+            let sig = id.sign_composite_jws(&k, input.as_bytes()).unwrap();
+            assert!(signature_is_low_s(&sig).unwrap());
+            verify_composite_jws(pk.as_bytes(), input.as_bytes(), &sig).unwrap();
+            let high = flip_s(&sig);
+            assert!(!signature_is_low_s(&high).unwrap(), "the flip is real");
+            assert_ne!(high, sig);
+            // Control: pqc-sig's non-strict verify accepts the flipped one.
+            pk.verify(input.as_bytes(), &high).unwrap();
+            assert!(verify_composite_jws(pk.as_bytes(), input.as_bytes(), &high).is_err());
+        }
+    }
+
+    #[test]
+    fn jws_composite_requires_both_halves() {
+        let (id, k, pk, sig) = jws_setup();
+        verify_composite_jws(&pk, JWS_INPUT, &sig).unwrap(); // control
+        let other_input = b"eyJhbGciOiJNTC1EU0EtNjUtRVMyNTYifQ.e31";
+        let other = id.sign_composite_jws(&k, other_input).unwrap();
+        verify_composite_jws(&pk, other_input, &other).unwrap(); // control
+
+        // ML-DSA half replaced by a valid composite's ML-DSA half.
+        let mut x = other[..ML_DSA_65_SIGNATURE_LEN].to_vec();
+        x.extend_from_slice(&sig[ML_DSA_65_SIGNATURE_LEN..]);
+        assert!(verify_composite_jws(&pk, JWS_INPUT, &x).is_err());
+        // ML-DSA half replaced by a valid pure JWS signature (same key).
+        let mut x = id.sign_jws(JWS_INPUT).unwrap();
+        assert_eq!(x.len(), ML_DSA_65_SIGNATURE_LEN);
+        x.extend_from_slice(&sig[ML_DSA_65_SIGNATURE_LEN..]);
+        assert!(verify_composite_jws(&pk, JWS_INPUT, &x).is_err());
+        // ECDSA half replaced by another valid composite's.
+        let mut x = sig[..ML_DSA_65_SIGNATURE_LEN].to_vec();
+        x.extend_from_slice(&other[ML_DSA_65_SIGNATURE_LEN..]);
+        assert!(verify_composite_jws(&pk, JWS_INPUT, &x).is_err());
+        // ECDSA half from a different P-256 key over the same bytes.
+        let imposter = id.sign_composite_jws(&es256(0x99), JWS_INPUT).unwrap();
+        let mut x = sig[..ML_DSA_65_SIGNATURE_LEN].to_vec();
+        x.extend_from_slice(&imposter[ML_DSA_65_SIGNATURE_LEN..]);
+        assert!(verify_composite_jws(&pk, JWS_INPUT, &x).is_err());
+        // Removed or truncated.
+        assert!(verify_composite_jws(&pk, JWS_INPUT, &sig[..ML_DSA_65_SIGNATURE_LEN]).is_err());
+        assert!(verify_composite_jws(&pk, JWS_INPUT, &sig[ML_DSA_65_SIGNATURE_LEN..]).is_err());
+        assert!(verify_composite_jws(&pk, JWS_INPUT, &sig[..sig.len() - 1]).is_err());
+        assert!(verify_composite_jws(&pk, JWS_INPUT, &sig[..ML_DSA_65_SIGNATURE_LEN - 1]).is_err());
+        assert!(verify_composite_jws(&pk, JWS_INPUT, &[]).is_err());
+        // A bad public key.
+        assert_eq!(
+            verify_composite_jws(&pk[..100], JWS_INPUT, &sig),
+            Err(VerifyError::InvalidPublicKey)
+        );
+    }
+
+    #[test]
+    fn jws_composite_is_deterministic_and_pinned() {
+        let (id, k, _, a) = jws_setup();
+        assert_eq!(a, id.sign_composite_jws(&k, JWS_INPUT).unwrap());
+        let c = id
+            .sign_composite_jws(&k, b"eyJhbGciOiJNTC1EU0EtNjUtRVMyNTYifQ.e31")
+            .unwrap();
+        assert_ne!(a, c, "control: the fingerprint depends on the input");
+        assert_eq!(
+            hex::encode(Sha256::digest(&a)),
+            PINNED_JWS_COMPOSITE_SIGNATURE_SHA256,
+            "composite JWS signature changed: this is a wire-visible change"
+        );
+    }
+
+    const PINNED_JWS_COMPOSITE_SIGNATURE_SHA256: &str =
+        "c86354af192f419e7b9e2fc0266046c440314cac5d7d80bb417c5c7f6e4b9396";
 }
