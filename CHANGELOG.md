@@ -66,8 +66,8 @@ composite signing. Additive: nothing existing changes.
 
 - **`pqc-sig` requirement raised from 0.5 to 0.5.3**, which carries `jose-composite`. The
   lockfile moves with it (pqc-sig 0.5.3, `ctutils` 0.4.8). A component built against the new
-  lockfile differs from the one recorded in `component.sha256` even with no source change, so
-  the hash is to be re-recorded from CI's canonical build. The `composite` feature itself adds
+  lockfile differs from the one recorded in `component.sha256` even with no source change.
+  `component.sha256` is now `c2a1079a…`, re-recorded from CI's canonical build of `89b8608`. The `composite` feature itself adds
   nothing to the component: the same source builds to the same bytes with the feature code
   present and absent.
 
