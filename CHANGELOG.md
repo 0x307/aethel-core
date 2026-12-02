@@ -46,7 +46,9 @@ and 0.5.1 were published and have no entry below, so their lines say what change
 
 ## [0.7.9] - Unreleased
 
-A final release. Additive: nothing existing changes, the component is unchanged.
+A final release. Additive: nothing existing changes. The component's code is unchanged, but
+its bytes change with the version: `component.sha256` is now `41b14954…`, re-recorded from
+CI's canonical build of `31d36a2`.
 
 ### Added
 
