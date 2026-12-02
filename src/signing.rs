@@ -560,6 +560,11 @@ pub fn verify_with_purpose(
     }
 }
 
+#[cfg(feature = "composite")]
+mod composite;
+#[cfg(feature = "composite")]
+pub use composite::verify_composite_with_purpose;
+
 // ── Strict verification (CORE-04) ─────────────────────────────────────────────
 
 /// Why [`verify_strict`] or [`VerifyingKey`] refused a signature.
@@ -581,6 +586,10 @@ pub enum VerifyError {
     /// A well-formed signature that does not verify under this key, message
     /// and purpose.
     BadSignature,
+    /// The purpose is empty. Refused by `verify_composite_with_purpose`
+    /// (feature `composite`), which has no empty-purpose form; the pure
+    /// ML-DSA verifiers accept an empty purpose.
+    EmptyPurpose,
 }
 
 impl core::fmt::Display for VerifyError {
@@ -590,6 +599,7 @@ impl core::fmt::Display for VerifyError {
             VerifyError::MalformedSignature => "not a well-formed ML-DSA-65 signature",
             VerifyError::PurposeTooLong => "purpose longer than 255 bytes",
             VerifyError::BadSignature => "signature does not verify",
+            VerifyError::EmptyPurpose => "purpose is empty",
         })
     }
 }

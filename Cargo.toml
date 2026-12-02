@@ -43,7 +43,7 @@ serde = { version = "1.0", default-features = false, features = ["alloc", "deriv
 # the WIT world. Since pqc-sig 0.5 the algorithms sit behind features, so ML-DSA
 # is named here. Only ML-DSA: SLH-DSA and its pkcs8/der/spki tail stay out of
 # the dependency graph.
-pqc-sig = { version = "0.5", default-features = false, features = ["ml-dsa"] }
+pqc-sig = { version = "0.5.3", default-features = false, features = ["ml-dsa"] }
 
 # The ML-DSA implementation pqc-sig itself uses, named directly for one thing:
 # `signing::VerifyingKey` keeps a decoded key (with its expanded public matrix)
@@ -52,6 +52,12 @@ pqc-sig = { version = "0.5", default-features = false, features = ["ml-dsa"] }
 # already brings in, so no crate is added to the graph. Signing still goes
 # through pqc-sig.
 ml-dsa = { version = "0.1.1", default-features = false, features = ["alloc"] }
+
+# P-256, for the `composite` feature only: the `p256::SecretKey` an owner passes to
+# `Identity::composite_public_key` and `sign_composite_with_purpose`. pqc-sig does not
+# re-export it, so it is named here. Same version and features pqc-sig's `jose-composite`
+# already brings in, so `--features composite` adds no crate beyond pqc-sig's own.
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"], optional = true }
 
 # AEAD for sealing an identity at rest. Sealing lives inside L1 for the same
 # reason signing does: the SDK cannot carry a cipher without breaking "one
@@ -71,6 +77,10 @@ wit-bindgen = { version = "0.60", default-features = false, features = ["realloc
 
 # Standard RNG for tests
 rand = { version = "0.8", features = ["std_rng"] }
+
+# SHA-256 fingerprint of the pinned composite-signature vector (already in the graph
+# through pqc-sig's `jose-composite`)
+sha2 = "0.10"
 
 # Hex encoding for test output
 hex = "0.4"
@@ -148,6 +158,14 @@ component = [
     "dep:wit-bindgen",
     "std",
 ]
+
+# composite: `Identity::composite_public_key`, `Identity::sign_composite_with_purpose` and
+# `signing::verify_composite_with_purpose`, signing with the identity's own ML-DSA key
+# together with a caller-supplied P-256 key as `ML-DSA-65-ES256`
+# (draft-ietf-jose-pq-composite-sigs-07 over RFC 10073, through pqc-sig's `jose-composite`).
+# Non-default and not part of `component`: it adds nothing to a component build. Adds p256
+# and sha2 0.11 to the graph, both also through pqc-sig.
+composite = ["dep:p256", "pqc-sig/jose-composite"]
 
 # component-tests: Runs the host-side execution proof in
 # `tests/component_execution.rs`, which loads the built component in wasmtime
