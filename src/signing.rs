@@ -1796,6 +1796,7 @@ mod strict_verify_tests {
 #[cfg(test)]
 pub(crate) mod jws_tests {
     use super::*;
+    use alloc::vec;
     use sha2::{Digest, Sha256};
 
     const ENTROPY: &[u8; 32] = b"deterministic entropy for tests!";
