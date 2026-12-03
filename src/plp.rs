@@ -499,6 +499,21 @@ pub(crate) fn derive_error_tau(rho: &[u8], tau: &[u8]) -> PolyVec {
     out
 }
 
+/// The 32-byte context tag a projection carries: `tau` truncated to 32 bytes, or
+/// right-padded with zero bytes.
+///
+/// Contexts that share their first 32 bytes, or differ only by trailing zero bytes,
+/// give the same tag, so a projection made for one verifies at the other. Keep
+/// contexts at 32 bytes or fewer with no trailing zeros, or hash longer ones first.
+/// See SECURITY.md, "Context binding compares only the first 32 bytes of the
+/// context". 0.8.0 will hash the whole context into the tag.
+pub fn pad_tau(tau: &[u8]) -> [u8; 32] {
+    let mut t = [0u8; 32];
+    let len = tau.len().min(32);
+    t[..len].copy_from_slice(&tau[..len]);
+    t
+}
+
 /// Derive the public per-projection salt from the caller's secret randomness.
 ///
 /// The salt is what makes `A` differ between two projections of one identity at
@@ -511,13 +526,6 @@ pub(crate) fn derive_error_tau(rho: &[u8], tau: &[u8]) -> PolyVec {
 /// fresh salt for free and cannot supply one without the other. It is bound to
 /// `tau` as well so that an accidentally reused `rho` still yields a distinct
 /// salt per context, matching `derive_error_tau`.
-pub fn pad_tau(tau: &[u8]) -> [u8; 32] {
-    let mut t = [0u8; 32];
-    let len = tau.len().min(32);
-    t[..len].copy_from_slice(&tau[..len]);
-    t
-}
-
 pub(crate) fn derive_projection_salt(rho: &[u8], tau: &[u8; 32]) -> [u8; 32] {
     let mut hasher = Shake256::default();
     hasher.update(b"AETHEL_PLP_SALT_V1");
