@@ -13,6 +13,8 @@ categories = ["cryptography", "no-std", "wasm"]
 readme = "README.md"
 rust-version = "1.87"
 build = "build.rs"
+# The fuzz crate is a separate package for cargo-fuzz and is not part of what ships.
+exclude = ["fuzz/"]
 
 # ── Library configuration ─────────────────────────────────────────────────────
 
