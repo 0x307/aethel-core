@@ -52,8 +52,7 @@ and 0.5.1 were published and have no entry below, so their lines say what change
   `verify_projection` compares `pad_tau(context)`, so contexts that share their first 32
   bytes, or differ only by trailing zero bytes, verify each other's projections. Found by
   this crate's fuzz targets. Documented with what to do until the fix, planned for 0.8.0.
-  `docs/WIRE-FORMAT.md` no longer says the binding covers the whole context, and
-  `pad_tau` has its own doc comment.
+  `docs/WIRE-FORMAT.md` no longer says the binding covers the whole context.
 
 ## [0.7.9] - 2026-12-02
 
