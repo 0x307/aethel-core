@@ -97,10 +97,16 @@ implementation leaks nothing.
 4. return Ok(Verifier::verify(proj, zk))
 ```
 
-`pad_tau(context)` truncates/right-pads `context` to exactly 32 bytes with zero bytes —
+`pad_tau(context)` truncates/right-pads `context` to exactly 32 bytes with zero bytes,
 the same padding every projection's `tau` field already carries. This is the "purpose
-context on attach" binding: a projection built for one context does not verify against
-another, even when the proof itself is honest.
+context on attach" binding: a projection built for one context does not verify against a
+context with a different tag, even when the proof itself is honest.
+
+The binding is to the tag, not the whole context. Two contexts that share their first 32
+bytes, or that differ only by trailing zero bytes, have the same tag, and a projection made
+for one verifies at the other. Keep contexts at 32 bytes or fewer with no trailing zeros, or
+hash longer ones to 32 bytes before passing them. See SECURITY.md, "Context binding compares
+only the first 32 bytes of the context". 0.8.0 will hash the whole context into the tag.
 
 **Verdict vs failure**, the crate's established rule: `Ok(false)` is a verdict — a
 well-formed pair that either does not verify, or was not made for `context`. `Err` means

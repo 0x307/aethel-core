@@ -86,6 +86,31 @@ written and the parameter set exactly the profile the specification defines. The
 relationship is asserted at compile time, so raising the weight without raising the
 bound fails the build rather than silently invalidating the argument.
 
+### Context binding compares only the first 32 bytes of the context
+
+**Open. Affects every release with `wire::verify_projection` (0.6.0 onward). Found
+2026-12-03 by this crate's own fuzz targets. The fix is planned for 0.8.0.**
+
+A projection carries its context as a 32-byte tag, `pad_tau(context)`: the context
+truncated to 32 bytes, or right-padded with zero bytes. `verify_projection` accepts a
+projection when its tag equals `pad_tau` of the verifier's context. So two contexts that
+give the same tag are the same context to the verifier:
+
+- two contexts longer than 32 bytes that share their first 32 bytes, such as two long
+  URLs on one host;
+- a context and the same context with zero bytes appended.
+
+A projection made for one of them verifies at the other. This does not make projections
+linkable, because each projection is also salted from the caller's `rho`. It is a binding
+gap: a projection presented to one verifier can be replayed to another whose context gives
+the same tag.
+
+Until 0.8.0, keep every context at 32 bytes or fewer with no trailing zero bytes, or hash a
+longer context to 32 bytes yourself (with a label of your own) and pass the hash as the
+context on both sides. 0.8.0 will derive the tag from a labelled hash of the whole context,
+which changes the tag for every context, so projections made before it will not verify
+after it.
+
 ### What to do with this today
 
 `aethel-core` is `0.x` and has not been independently audited; the README states its
@@ -95,4 +120,5 @@ The `plp` identity path now runs at its specified module rank with a rejection
 bound derived from its challenge space. The credential path should still be treated
 as pre-release: the commitment shape above is a defect in the specification, and
 correcting the specification comes before changing the implementation to follow
-it.
+it. Context binding compares a 32-byte tag, not the whole context; see the entry
+above for how to keep contexts distinct until 0.8.0.
