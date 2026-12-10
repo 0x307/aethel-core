@@ -55,7 +55,7 @@ identities rather than attempting to carry them forward.
 
 ### The credential commitment does not provide the hiding property claimed for it
 
-**Open. Affects every release from 0.4.0 through 0.7.5.** Tracked as D-01 in
+**Open (gated behind opt-in `experimental-selective-disclosure` in 0.8.0+). Affects 0.4.0 through 0.7.9 by default.** Tracked as D-01 in
 [`docs/DEVIATIONS.md`](docs/DEVIATIONS.md).
 
 `AETHEL-SPEC-001` §7 specifies the credential commitment matrix with a randomness
@@ -64,10 +64,12 @@ when that relationship runs the other way, so that the randomness term is
 pseudorandom under Module-LWE. This crate implements the specified shape faithfully;
 the shape itself is the defect.
 
-Until the shape is corrected, treat a presentation as revealing the attribute values
-it commits to, disclosed or not, and do not rely on two presentations of one
-credential being unlinkable. The specification is being corrected before the
-implementation follows it.
+Starting in `0.8.0`, the `credential` module is excluded from default builds behind the
+non-default `experimental-selective-disclosure` feature so production callers cannot rely
+on selective-disclosure privacy claims until the specification and commitment shape are
+fixed and independently reviewed. Until then, treat a presentation as revealing the
+attribute values it commits to, disclosed or not, and do not rely on two presentations of
+one credential being unlinkable.
 
 ### The rejection-sampling bound was not derived from the challenge space
 
@@ -88,37 +90,26 @@ bound fails the build rather than silently invalidating the argument.
 
 ### Context binding compares only the first 32 bytes of the context
 
-**Open. Affects every release with `wire::verify_projection` (0.6.0 onward). Found
-2026-12-03 by this crate's own fuzz targets. The fix is planned for 0.8.0.**
+**Affects 0.6.0 through 0.7.9. Fixed in 0.8.0 (`aethel-plp-2`).**
 
-A projection carries its context as a 32-byte tag, `pad_tau(context)`: the context
-truncated to 32 bytes, or right-padded with zero bytes. `verify_projection` accepts a
-projection when its tag equals `pad_tau` of the verifier's context. So two contexts that
-give the same tag are the same context to the verifier:
+Prior to `0.8.0`, a projection carried its context as `pad_tau(context)`: the context
+truncated to 32 bytes or right-padded with zero bytes. Two contexts longer than 32 bytes
+sharing their first 32 bytes, or a context and the same context with trailing zero bytes,
+produced the same tag and verified across each other in `wire::verify_projection`.
 
-- two contexts longer than 32 bytes that share their first 32 bytes, such as two long
-  URLs on one host;
-- a context and the same context with zero bytes appended.
-
-A projection made for one of them verifies at the other. This does not make projections
-linkable, because each projection is also salted from the caller's `rho`. It is a binding
-gap: a projection presented to one verifier can be replayed to another whose context gives
-the same tag.
-
-Until 0.8.0, keep every context at 32 bytes or fewer with no trailing zero bytes, or hash a
-longer context to 32 bytes yourself (with a label of your own) and pass the hash as the
-context on both sides. 0.8.0 will derive the tag from a labelled hash of the whole context,
-which changes the tag for every context, so projections made before it will not verify
-after it.
+In `0.8.0`, `pad_tau` is removed and replaced by `plp::derive_context_tag(context)` (and
+structured `plp::ProjectionContext`), which hashes the version byte, 64-bit length prefix,
+and entire canonical context under `"AETHEL_PLP_TAU_TAG_V2"`. The wire envelope version is
+bumped to `WIRE_VERSION_PLP2 = 2` (`"aethel-plp-2"`), rejecting v1 truncated-tag envelopes
+cleanly with `IdentityError::WireBadVersion`.
 
 ### What to do with this today
 
 `aethel-core` is `0.x` and has not been independently audited; the README states its
 audit status. These findings say where that matters most today.
 
-The `plp` identity path now runs at its specified module rank with a rejection
-bound derived from its challenge space. The credential path should still be treated
-as pre-release: the commitment shape above is a defect in the specification, and
-correcting the specification comes before changing the implementation to follow
-it. Context binding compares a 32-byte tag, not the whole context; see the entry
-above for how to keep contexts distinct until 0.8.0.
+The `plp` identity path runs at its specified module rank with a rejection bound derived
+from its challenge space and full-context length-prefixed tag hashing (`aethel-plp-2`).
+The `credential` selective-disclosure path remains gated behind
+`experimental-selective-disclosure` until D-01 is corrected in the specification and
+independently reviewed.

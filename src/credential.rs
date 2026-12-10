@@ -825,6 +825,10 @@ pub fn verify(
     projection: &plp::EphemeralProjection,
     tau: &[u8],
 ) -> Result<bool, IdentityError> {
+    let expected_tag = plp::derive_context_tag(tau);
+    if projection.tau != expected_tag || presentation.tau != expected_tag {
+        return Ok(false);
+    }
     let a_tau = from_plp_mat(&projection.matrix_a);
     let b_tau = from_plp_vec(&projection.public_b);
     let c = &presentation.challenge;

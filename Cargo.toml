@@ -1,6 +1,6 @@
 [package]
 name = "aethel-core"
-version = "0.7.9"
+version = "0.8.0"
 edition = "2021"
 description = "Post-quantum anonymous identity for Rust and WASM. A no_std alternative to static W3C DIDs: per-context identifiers, no reusable public key, context-bound ML-DSA signing. Selective disclosure ships and is being hardened; see SECURITY.md."
 authors = ["Kenneth Harper"]
@@ -45,7 +45,7 @@ serde = { version = "1.0", default-features = false, features = ["alloc", "deriv
 # the WIT world. Since pqc-sig 0.5 the algorithms sit behind features, so ML-DSA
 # is named here. Only ML-DSA: SLH-DSA and its pkcs8/der/spki tail stay out of
 # the dependency graph.
-pqc-sig = { version = "0.5.3", default-features = false, features = ["ml-dsa"] }
+pqc-sig = { version = "0.6.0", path = "../pqc-sig", default-features = false, features = ["ml-dsa"] }
 
 # The ML-DSA implementation pqc-sig itself uses, named directly for one thing:
 # `signing::VerifyingKey` keeps a decoded key (with its expanded public matrix)
@@ -159,7 +159,15 @@ enclave = []
 component = [
     "dep:wit-bindgen",
     "std",
+    "experimental-selective-disclosure",
 ]
+
+# experimental-selective-disclosure: Enables the pre-release BDLOP `credential`
+# module (tracked under D-01 in docs/DEVIATIONS.md and SECURITY.md until the
+# commitment matrix hiding shape is fixed and independently reviewed). Excluded
+# from the default production build so callers cannot accidentally rely on
+# selective-disclosure privacy claims without opting in explicitly.
+experimental-selective-disclosure = []
 
 # composite: `Identity::composite_public_key`, `Identity::sign_composite_with_purpose` and
 # `signing::verify_composite_with_purpose`, signing with the identity's own ML-DSA key
@@ -201,6 +209,10 @@ overflow-checks = false    # Drop runtime integer overflow checks in WASM releas
 [profile.dev]
 opt-level = 0
 debug = true
+
+[[example]]
+name = "bench_native"
+required-features = ["experimental-selective-disclosure"]
 
 [[example]]
 name = "bench_wasm_penalty"
