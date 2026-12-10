@@ -40,6 +40,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Check out neighbouring crates
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SIBLING_REPO_TOKEN || github.token }}
+        run: bash .github/scripts/siblings.sh
 
       - uses: dtolnay/rust-toolchain@1.97.0
         with:
@@ -91,6 +96,11 @@ jobs:
         with:
           # Ancestry is unanswerable on the default shallow clone.
           fetch-depth: 0
+      - name: Check out neighbouring crates
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SIBLING_REPO_TOKEN || github.token }}
+        run: bash .github/scripts/siblings.sh
 
       - name: component.rev must name an ancestor of this commit
         run: |
@@ -123,6 +133,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Check out neighbouring crates
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SIBLING_REPO_TOKEN || github.token }}
+        run: bash .github/scripts/siblings.sh
 
       - uses: dtolnay/rust-toolchain@1.97.0
         with:
