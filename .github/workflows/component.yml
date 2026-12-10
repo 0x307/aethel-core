@@ -58,7 +58,8 @@ jobs:
 
       - name: Build a component with credential.present removed
         run: |
-          scratch=$(mktemp -d)
+          # Beside the checkout, so path dependencies like ../pqc-sig still resolve.
+          scratch=$(mktemp -d -p "$(dirname "$GITHUB_WORKSPACE")")
           rmdir "$scratch"
           git worktree add --detach "$scratch" HEAD
           trap 'git worktree remove --force "$scratch" || rm -rf "$scratch"' EXIT
