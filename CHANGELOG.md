@@ -44,6 +44,12 @@ and 0.5.1 were published and have no entry below, so their lines say what change
   description listed zero-knowledge selective disclosure as a finished property, which D-01 says
   it is not (fixed in 0.7.1).
 
+## [0.8.0] - Unreleased
+
+- **Breaking:** the context tag is now hashed over the full length-prefixed context (`AETHEL_PLP_TAU_TAG_V2`).
+- Selective-disclosure credentials sit behind `experimental-selective-disclosure`.
+- Requires pqc-sig 0.6.0.
+
 ## [Unreleased]
 
 ### Documentation
