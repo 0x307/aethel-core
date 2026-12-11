@@ -1,5 +1,5 @@
-//! `aethel-plp-1` — versioned, self-describing wire envelope for PLP
-//! projections and proofs (A-4).
+//! `aethel-plp-2` — versioned, self-describing wire envelope for PLP
+//! projections and proofs (A-4 / 0.8.0 full-context tag binding).
 //!
 //! # Why an envelope, not just the raw struct codecs
 //!
@@ -38,19 +38,25 @@ extern crate alloc;
 use alloc::vec::Vec;
 
 use crate::identity_error::IdentityError;
-use crate::plp::{pad_tau, EphemeralProjection, Verifier, ZkIdentityProof};
+use crate::plp::{
+    derive_context_tag, EphemeralProjection, ProjectionContext, Verifier, ZkIdentityProof,
+};
 
-/// Magic header bytes for every `aethel-plp-1` envelope. Reuses
+/// Magic header bytes for every `aethel-plp-2` envelope. Reuses
 /// [`crate::EIAB_MAGIC`] ("Ephemeral Identity Attestation Bundle"), which was
 /// declared at the crate root but used nowhere until this module.
 pub const WIRE_MAGIC: &[u8; 4] = crate::EIAB_MAGIC;
 
-/// Wire format version for the `aethel-plp-1` codec. The only version this
-/// build knows how to decode.
+/// Legacy v1 wire format version (truncated `pad_tau` context tags). Rejected
+/// cleanly with [`IdentityError::WireBadVersion`] in 0.8.0+.
 pub const WIRE_VERSION_PLP1: u8 = 1;
 
+/// Wire format version for the `aethel-plp-2` codec (full-context `derive_context_tag`).
+/// The only version this build accepts.
+pub const WIRE_VERSION_PLP2: u8 = 2;
+
 /// Human-readable name of this wire codec, for logs, docs and error messages.
-pub const CODEC_NAME: &str = "aethel-plp-1";
+pub const CODEC_NAME: &str = "aethel-plp-2";
 
 /// Length of an envelope header: `magic(4) + version(1) + kind(1) + len(4)`.
 const HEADER_LEN: usize = 4 + 1 + 1 + 4;
@@ -71,7 +77,7 @@ pub enum Kind {
 fn encode_envelope(kind: Kind, body: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(HEADER_LEN + body.len());
     out.extend_from_slice(WIRE_MAGIC);
-    out.push(WIRE_VERSION_PLP1);
+    out.push(WIRE_VERSION_PLP2);
     out.push(kind as u8);
     out.extend_from_slice(&(body.len() as u32).to_le_bytes());
     out.extend_from_slice(body);
@@ -92,7 +98,7 @@ fn decode_envelope(bytes: &[u8], expected_kind: Kind) -> Result<&[u8], IdentityE
     if &bytes[0..4] != WIRE_MAGIC.as_slice() {
         return Err(IdentityError::WireBadMagic);
     }
-    if bytes[4] != WIRE_VERSION_PLP1 {
+    if bytes[4] != WIRE_VERSION_PLP2 {
         return Err(IdentityError::WireBadVersion);
     }
     if bytes[5] != expected_kind as u8 {
@@ -163,11 +169,22 @@ pub fn verify_projection(
     let proj = decode_projection(projection)?;
     let zk = decode_proof(proof)?;
 
-    if proj.tau != pad_tau(context) {
+    if proj.tau != derive_context_tag(context) {
         return Ok(false);
     }
 
     Ok(Verifier::verify(&proj, &zk))
+}
+
+/// Verify a PLP identity proof from `aethel-plp-2` wire bytes against a
+/// structured [`ProjectionContext`].
+pub fn verify_projection_in_context(
+    projection: &[u8],
+    proof: &[u8],
+    ctx: &ProjectionContext<'_>,
+) -> Result<bool, IdentityError> {
+    let canonical = ctx.to_canonical_bytes();
+    verify_projection(projection, proof, &canonical)
 }
 
 #[cfg(test)]
@@ -191,7 +208,7 @@ mod tests {
         let (proj, _) = honest_projection_and_proof(&[0x11u8; 32], b"wire-ctx", &[0x22u8; 32]);
         let encoded = encode_projection(&proj);
         assert_eq!(&encoded[0..4], WIRE_MAGIC.as_slice());
-        assert_eq!(encoded[4], WIRE_VERSION_PLP1);
+        assert_eq!(encoded[4], WIRE_VERSION_PLP2);
         assert_eq!(encoded[5], Kind::Projection as u8);
 
         let decoded = decode_projection(&encoded).expect("decode");

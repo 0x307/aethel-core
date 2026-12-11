@@ -124,13 +124,19 @@ pub(crate) mod saap;
 /// the native `Identity` → PLP projection/proof bridge (A-1).
 pub mod signing;
 
+/// Pre-release SAAP BDLOP credential and selective-disclosure presentation
+/// engine (research / non-hiding commitment tracked as D-01 in
+/// `docs/DEVIATIONS.md`; requires the non-default
+/// `experimental-selective-disclosure` feature).
+#[cfg(feature = "experimental-selective-disclosure")]
 pub mod credential;
 
 /// Fixed-iteration rejection sampling and CBD η=2 sampler (not verified constant time).
 pub mod sampling;
 
-/// `aethel-plp-1` — versioned wire envelope for PLP projections and proofs
-/// (A-4), plus the byte-only [`wire::verify_projection`] entry point.
+/// `aethel-plp-2` — versioned wire envelope for PLP projections and proofs
+/// (A-4 / 0.8.0 full-context tag binding), plus the byte-only
+/// [`wire::verify_projection`] entry point.
 pub mod wire;
 
 /// SRAM PUF + BCH(1023,512,55) fuzzy extractor (research, non-default; see the `puf` feature).

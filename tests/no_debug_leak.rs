@@ -37,6 +37,7 @@ use static_assertions::assert_not_impl_any;
 
 assert_not_impl_any!(aethel_core::plp::Poly: core::fmt::Debug, core::fmt::Display);
 assert_not_impl_any!(aethel_core::plp::MasterIdentity: core::fmt::Debug, core::fmt::Display);
+assert_not_impl_any!(aethel_core::signing::Identity: core::fmt::Debug, core::fmt::Display);
 assert_not_impl_any!(aethel_core::sampling::Polynomial: core::fmt::Debug, core::fmt::Display);
 assert_not_impl_any!(aethel_core::sampling::VectorK: core::fmt::Debug, core::fmt::Display);
 

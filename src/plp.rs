@@ -488,8 +488,10 @@ pub fn poly_mul_ntt(a: &Poly, b: &Poly) -> Poly {
 /// projection and the proof witness cannot drift apart.
 pub(crate) fn derive_error_tau(rho: &[u8], tau: &[u8]) -> PolyVec {
     let mut hasher = Shake256::default();
-    hasher.update(b"AETHEL_ERROR_V3");
+    hasher.update(b"AETHEL_ERROR_V4");
+    hasher.update(&(rho.len() as u64).to_le_bytes());
     hasher.update(rho);
+    hasher.update(&(tau.len() as u64).to_le_bytes());
     hasher.update(tau);
     let mut xof = hasher.finalize_xof();
     let mut out = [Poly::zero(); MODULE_K];
@@ -499,23 +501,91 @@ pub(crate) fn derive_error_tau(rho: &[u8], tau: &[u8]) -> PolyVec {
     out
 }
 
-/// Derive the public per-projection salt from the caller's secret randomness.
+/// Version identifier for the 0.8.0 length-prefixed full-context tag hash.
+pub const CONTEXT_TAG_VERSION: u8 = 2;
+
+/// Domain separator for [`derive_context_tag`].
+pub const CONTEXT_TAG_DOMAIN: &[u8] = b"AETHEL_PLP_TAU_TAG_V2";
+
+/// Structured, versioned canonical projection context tuple.
 ///
-/// The salt is what makes `A` differ between two projections of one identity at
-/// one context. It is published in the projection, so it must not reveal `rho`:
-/// SHAKE-256 is one-way, and the salt is the only thing derived from `rho` that
-/// leaves the component besides `b_tau` itself.
+/// Encodes `(version, network, verifier, scope, binding)` with injective
+/// length prefixes under `b"AETHEL_CANON_CTX_V2"` before hashing with
+/// [`derive_context_tag`], preventing cross-network, cross-verifier, and
+/// boundary-shift collisions regardless of field lengths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProjectionContext<'a> {
+    /// Context schema version (must be `>= 1`).
+    pub version: u16,
+    /// Network or deployment identifier (e.g. `b"aethel-mainnet-1"`).
+    pub network: &'a [u8],
+    /// Relying-party / verifier identifier (e.g. `b"https://api.example.com"`).
+    pub verifier: &'a [u8],
+    /// Purpose or resource scope (e.g. `b"/v1/transfer"`).
+    pub scope: &'a [u8],
+    /// Per-interaction or epoch binding bytes (e.g. block height or challenge).
+    pub binding: &'a [u8],
+}
+
+impl<'a> ProjectionContext<'a> {
+    /// Construct a v1 structured canonical projection context.
+    pub const fn v1(
+        network: &'a [u8],
+        verifier: &'a [u8],
+        scope: &'a [u8],
+        binding: &'a [u8],
+    ) -> Self {
+        Self {
+            version: 1,
+            network,
+            verifier,
+            scope,
+            binding,
+        }
+    }
+
+    /// Encode the context tuple into an injective, length-prefixed canonical byte vector.
+    pub fn to_canonical_bytes(&self) -> Vec<u8> {
+        let cap = 24
+            + 16
+            + self.network.len()
+            + self.verifier.len()
+            + self.scope.len()
+            + self.binding.len();
+        let mut out = Vec::with_capacity(cap);
+        out.extend_from_slice(b"AETHEL_CANON_CTX_V2");
+        out.extend_from_slice(&self.version.to_le_bytes());
+        for part in [self.network, self.verifier, self.scope, self.binding] {
+            out.extend_from_slice(&(part.len() as u64).to_le_bytes());
+            out.extend_from_slice(part);
+        }
+        out
+    }
+
+    /// Derive the 32-byte versioned context tag covering the entire canonical context.
+    pub fn to_tag(&self) -> [u8; 32] {
+        derive_context_tag(&self.to_canonical_bytes())
+    }
+}
+
+/// Derive the versioned 32-byte context tag `τ_tag` from the **entire** context slice.
 ///
-/// Derived from `rho` rather than taken as its own parameter so that a caller
-/// who supplies fresh `rho`, which they already MUST do for `e_tau`, gets a
-/// fresh salt for free and cannot supply one without the other. It is bound to
-/// `tau` as well so that an accidentally reused `rho` still yields a distinct
-/// salt per context, matching `derive_error_tau`.
-pub fn pad_tau(tau: &[u8]) -> [u8; 32] {
-    let mut t = [0u8; 32];
-    let len = tau.len().min(32);
-    t[..len].copy_from_slice(&tau[..len]);
-    t
+/// Replaces pre-0.8.0 `pad_tau` (which truncated contexts longer than 32 bytes
+/// and right-padded shorter contexts with `0x00`, allowing `>32`-byte shared-prefix
+/// URLs and trailing-NUL contexts to collide in `wire::verify_projection`).
+///
+/// Computes:
+/// `SHAKE-256("AETHEL_PLP_TAU_TAG_V2" ‖ [CONTEXT_TAG_VERSION] ‖ u64_le(tau.len()) ‖ tau)[..32]`.
+pub fn derive_context_tag(tau: &[u8]) -> [u8; 32] {
+    let mut hasher = Shake256::default();
+    hasher.update(CONTEXT_TAG_DOMAIN);
+    hasher.update(&[CONTEXT_TAG_VERSION]);
+    hasher.update(&(tau.len() as u64).to_le_bytes());
+    hasher.update(tau);
+    let mut xof = hasher.finalize_xof();
+    let mut tag = [0u8; 32];
+    xof.read(&mut tag);
+    tag
 }
 
 pub(crate) fn derive_projection_salt(rho: &[u8], tau: &[u8; 32]) -> [u8; 32] {
@@ -738,6 +808,7 @@ impl MasterIdentity {
     /// `pub(crate)` deliberately: SAAP's identity-linkage relation needs `s` as
     /// a witness, and it must reach that code without becoming reachable from
     /// outside the crate. No public API returns this.
+    #[cfg(feature = "experimental-selective-disclosure")]
     pub(crate) fn secret(&self) -> &PolyVec {
         &self.secret_key
     }
@@ -792,16 +863,16 @@ impl MasterIdentity {
     /// handed (the RFC's canonical `τ` is a block height, which collides across
     /// users by construction).
     pub fn project_at_context(&self, tau: &[u8], rho: &[u8]) -> EphemeralProjection {
-        // Everything keyed on tau uses the padded form, because that is the only
-        // form a verifier decoding this projection will ever hold.
-        let tau_padded = pad_tau(tau);
+        // Everything keyed on tau uses the versioned full-context tag hash,
+        // which is the exact 32-byte tag a verifier recomputes from its context.
+        let tau_tag = derive_context_tag(tau);
 
         // Public per-projection salt, one-way from the caller's secret rho.
-        let salt = derive_projection_salt(rho, &tau_padded);
+        let salt = derive_projection_salt(rho, &tau_tag);
 
-        // Context-bound matrix A, now a function of (tau, salt) rather than tau
+        // Context-bound matrix A, now a function of (tau_tag, salt) rather than tau
         // alone. This is the line that closes the averaging attack.
-        let matrix_a = derive_context_matrix(&tau_padded, &salt);
+        let matrix_a = derive_context_matrix(&tau_tag, &salt);
 
         // Generate ephemeral error e_τ ← CBD η=2 from fresh secret randomness.
         let mut e_tau = derive_error_tau(rho, tau);
@@ -814,11 +885,21 @@ impl MasterIdentity {
         vec_zeroize(&mut e_tau);
 
         EphemeralProjection {
-            tau: tau_padded,
+            tau: tau_tag,
             salt,
             matrix_a,
             public_b,
         }
+    }
+
+    /// Derive a polymorphic public projection for a structured [`ProjectionContext`].
+    pub fn project_at_canonical_context(
+        &self,
+        ctx: &ProjectionContext<'_>,
+        rho: &[u8],
+    ) -> EphemeralProjection {
+        let canonical = ctx.to_canonical_bytes();
+        self.project_at_context(&canonical, rho)
     }
 }
 
@@ -848,6 +929,7 @@ pub fn checked_project_at_context(
     let mut seed = [0u8; 32];
     seed.copy_from_slice(secret);
     let identity = MasterIdentity::from_seed(&seed);
+    seed.zeroize();
     Ok(identity.project_at_context(tau, rho))
 }
 
@@ -860,7 +942,7 @@ pub const EPHEMERAL_PROJECTION_BYTE_LEN: usize = 32 + 32 + MODULE_K * N * 4;
 /// Public projection for a given context τ.
 #[derive(Clone)]
 pub struct EphemeralProjection {
-    /// Context tag τ (truncated/padded to 32 bytes).
+    /// Versioned 32-byte context tag derived from the entire canonical context via [`derive_context_tag`].
     pub tau: [u8; 32],
     /// Public per-projection salt. Freshness of this is what makes two
     /// projections at one τ independent samples. See [`derive_context_matrix`].
@@ -1652,7 +1734,7 @@ mod tests {
     fn test_derive_context_matrix_deterministic() {
         let tau = b"test_context_tau";
         let salt = [0x5au8; 32];
-        let tau = &pad_tau(tau);
+        let tau = &derive_context_tag(tau);
         let a1 = derive_context_matrix(tau, &salt);
         let a2 = derive_context_matrix(tau, &salt);
         let flat = |m: &PolyMat| {
@@ -1733,7 +1815,7 @@ mod tests {
     /// with.
     #[test]
     fn a_forged_projection_with_no_secret_key_is_rejected() {
-        let tau = pad_tau(b"forgery-target-context");
+        let tau = derive_context_tag(b"forgery-target-context");
         let salt = [0x9au8; 32];
         let matrix_a = derive_context_matrix(&tau, &salt);
 
@@ -1867,7 +1949,7 @@ mod tests {
     #[test]
     fn the_averaging_attack_recovers_a_s_under_a_shared_context_matrix() {
         let identity = MasterIdentity::from_seed(&test_seed());
-        let tau = pad_tau(b"block-height-1000");
+        let tau = derive_context_tag(b"block-height-1000");
 
         // The old construction: A fixed for this tau, regardless of rho.
         let fixed_salt = [0u8; 32];

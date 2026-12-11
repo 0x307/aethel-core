@@ -1,6 +1,6 @@
-//! Shared `aethel-plp-1` test vectors (A-5 / X-4).
+//! Shared `aethel-plp-2` test vectors (A-5 / X-4 / 0.8.0).
 //!
-//! Loads the checked-in hex vector files under `tests/vectors/aethel-plp-1/`
+//! Loads the checked-in hex vector files under `tests/vectors/aethel-plp-2/`
 //! and asserts [`aethel_core::wire::verify_projection`] agrees with each
 //! vector's recorded expected verdict. These are the *native* side of the
 //! "shared vectors" story: [`tests/component_execution.rs`] drives the same
@@ -26,7 +26,7 @@ use std::fs;
 use std::path::PathBuf;
 
 fn vectors_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/vectors/aethel-plp-1")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/vectors/aethel-plp-2")
 }
 
 /// One loaded vector: `aethel-plp-1` envelope bytes for a projection and a
@@ -86,7 +86,7 @@ fn parse_vector(path: &std::path::Path) -> Vector {
 
 fn load_vectors() -> Vec<Vector> {
     let mut paths: Vec<_> = fs::read_dir(vectors_dir())
-        .expect("read tests/vectors/aethel-plp-1 — did you run regenerate_vectors?")
+        .expect("read tests/vectors/aethel-plp-2 — did you run regenerate_vectors?")
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.extension().map(|e| e == "txt").unwrap_or(false))
@@ -103,7 +103,7 @@ fn all_vectors_match_their_expected_verdict() {
     let vectors = load_vectors();
     assert!(
         !vectors.is_empty(),
-        "no vector files found under tests/vectors/aethel-plp-1 — \
+        "no vector files found under tests/vectors/aethel-plp-2 — \
          run `cargo test --test plp_vectors -- --ignored regenerate_vectors`"
     );
 
@@ -178,11 +178,11 @@ fn a_mutated_vector_is_detected_as_a_mismatch() {
 #[ignore]
 fn regenerate_vectors() {
     let dir = vectors_dir();
-    fs::create_dir_all(&dir).expect("create tests/vectors/aethel-plp-1");
+    fs::create_dir_all(&dir).expect("create tests/vectors/aethel-plp-2");
 
     // ── valid-1: a straightforward honest projection/proof pair ──────────
     let id1 = Identity::generate(&[0x51u8; 32]).expect("generate");
-    let tau1: &[u8] = b"aethel-plp-1-vector-context-v1";
+    let tau1: &[u8] = b"aethel-plp-2-vector-context-v1-with-full-length-binding-beyond-32-bytes";
     let rho1 = [0x62u8; 32];
     let proj1 = id1.project_at_context(tau1, &rho1).expect("project");
     let proof1 = id1.prove(tau1, &rho1).expect("prove");
@@ -192,7 +192,7 @@ fn regenerate_vectors() {
 
     // ── valid-2: a second, independent identity/context/randomness ───────
     let id2 = Identity::generate(&[0x73u8; 32]).expect("generate");
-    let tau2: &[u8] = b"aethel-plp-1-vector-context-v2";
+    let tau2: &[u8] = b"aethel-plp-2-vector-context-v2";
     let rho2 = [0x84u8; 32];
     let proj2 = id2.project_at_context(tau2, &rho2).expect("project");
     let proof2 = id2.prove(tau2, &rho2).expect("prove");

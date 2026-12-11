@@ -213,12 +213,13 @@ impl IdentityGuest for Component {
         let mut disclosed_values = [0u64; credential::CRED_ATTRIBUTES];
         disclosed_values.copy_from_slice(&presentation.disclosed_values);
 
-        let mut tau_padded = [0u8; 32];
-        let len = tau.len().min(32);
-        tau_padded[..len].copy_from_slice(&tau[..len]);
+        let tau_tag = plp::derive_context_tag(&tau);
+        if proj.tau != tau_tag {
+            return Ok(false);
+        }
 
         let native = credential::SaapPresentation {
-            tau: tau_padded,
+            tau: tau_tag,
             disclosed: presentation.disclosed.bits(),
             disclosed_values,
             challenge: credential::unflatten::<1>(&presentation.challenge)?[0],

@@ -44,7 +44,13 @@ and 0.5.1 were published and have no entry below, so their lines say what change
   description listed zero-knowledge selective disclosure as a finished property, which D-01 says
   it is not (fixed in 0.7.1).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-10
+
+- **Breaking:** the context tag is now hashed over the full length-prefixed context (`AETHEL_PLP_TAU_TAG_V2`).
+- Selective-disclosure credentials sit behind `experimental-selective-disclosure`.
+- Requires pqc-sig 0.6.0.
+- Contexts are compared by this hash, which closes the 32-byte context binding limitation below.
+- 0.7.x is now legacy and gets security patches until 2027-06-10.
 
 ### Documentation
 

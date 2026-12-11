@@ -491,6 +491,26 @@ impl Identity {
         crate::plp::Prover::prove_identity(&identity, &proj, &self.plp_seed)
     }
 
+    /// Derive this identity's PLP projection at a structured [`crate::plp::ProjectionContext`].
+    pub fn project_at_canonical_context(
+        &self,
+        ctx: &crate::plp::ProjectionContext<'_>,
+        randomness: &[u8],
+    ) -> Result<crate::plp::EphemeralProjection, IdentityError> {
+        let canonical = ctx.to_canonical_bytes();
+        self.project_at_context(&canonical, randomness)
+    }
+
+    /// Prove ownership of this identity's projection at a structured [`crate::plp::ProjectionContext`].
+    pub fn prove_at_canonical_context(
+        &self,
+        ctx: &crate::plp::ProjectionContext<'_>,
+        randomness: &[u8],
+    ) -> Result<crate::plp::ZkIdentityProof, IdentityError> {
+        let canonical = ctx.to_canonical_bytes();
+        self.prove(&canonical, randomness)
+    }
+
     /// The PLP master seed, for the component adapter to drive `plp` with.
     ///
     /// Deliberately `pub(crate)`: this is private key material, and the whole
@@ -853,8 +873,9 @@ impl Identity {
             return Err(IdentityError::InvalidInputLength);
         }
 
-        let (cipher_key, nonce) = derive_seal_material(key, SEAL_TYPE_IDENTITY, &self.entropy);
+        let (mut cipher_key, nonce) = derive_seal_material(key, SEAL_TYPE_IDENTITY, &self.entropy);
         let cipher = XChaCha20Poly1305::new((&cipher_key).into());
+        cipher_key.zeroize();
         let aad = seal_aad(SEAL_VERSION, SEAL_TYPE_IDENTITY);
         let ciphertext = cipher
             .encrypt(
@@ -895,8 +916,9 @@ impl Identity {
         // The key half of the derivation does not depend on the plaintext, so it
         // can be computed before the plaintext is known. The nonce comes from
         // the blob and is authenticated by the tag.
-        let cipher_key = derive_seal_key(key);
+        let mut cipher_key = derive_seal_key(key);
         let cipher = XChaCha20Poly1305::new((&cipher_key).into());
+        cipher_key.zeroize();
         let aad = seal_aad(SEAL_VERSION, SEAL_TYPE_IDENTITY);
         let mut entropy = cipher
             .decrypt(
@@ -1580,9 +1602,9 @@ mod byte_identity_tests {
     const PUBLIC_KEY: (usize, &str) =
         (1952, "1429617ae4d2f10984004fe0d6ffd791bc79f2238cdca9b60adcbbdae52ead7b");
     const PROJECTION: (usize, &str) =
-        (4160, "afe118b195e29e3c248c6de4f381770598d78f747700d490826510a0ad61932f");
+        (4160, "ff6f6a88fa5bece96e890f0e416d5ec5b0ebbe8d0f5fc3f4461efe5e87a49b1f");
     const PROOF: (usize, &str) =
-        (9216, "096eb35fd3f289e393f230b4d3eb906b143ef3e3c7e135a47c0e0d4a20b92393");
+        (9216, "51bf96ffdbbc357ba2f69d448bc7d80347b5c1c3ed178bf3dc31e7bda038e057");
     const SIGNATURE: (usize, &str) =
         (3309, "e309b2c430f59eb7d6a60ea7b621c59e2aa1997e8d10b9aceb40298fafc5225d");
     /// Signed under `purpose::PLP_PRESENT_V1`, so the FIPS 204 context path is
