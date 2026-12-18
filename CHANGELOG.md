@@ -44,6 +44,10 @@ and 0.5.1 were published and have no entry below, so their lines say what change
   description listed zero-knowledge selective disclosure as a finished property, which D-01 says
   it is not (fixed in 0.7.1).
 
+## [0.8.1] - 2026-12-18
+
+- Documentation and metadata refresh: README banner and links (0x307.com/crates). No API or code change. The component is rebuilt for the new version; `component.sha256` and `component.rev` record it.
+
 ## [0.8.0] - 2026-12-10
 
 - **Breaking:** the context tag is now hashed over the full length-prefixed context (`AETHEL_PLP_TAU_TAG_V2`).
