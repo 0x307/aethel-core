@@ -47,6 +47,7 @@ and 0.5.1 were published and have no entry below, so their lines say what change
 ## [0.8.1] - 2026-12-18
 
 - Documentation and metadata refresh: README banner and links (0x307.com/crates). No API or code change. The component is rebuilt for the new version; `component.sha256` and `component.rev` record it.
+- Test-only: wasmtime (the dev-dependency that executes the component in tests) updated to 48.0.12 for RUSTSEC-2026-0691, -0692 and -0693. Not part of the published dependency graph.
 
 ## [0.8.0] - 2026-12-10
 
