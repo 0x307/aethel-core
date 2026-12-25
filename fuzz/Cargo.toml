@@ -1,0 +1,52 @@
+[package]
+name = "aethel-core-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+aethel-core = { path = ".." }
+
+# Not part of the root crate's workspace, and never published.
+[workspace]
+
+[[bin]]
+name = "wire_decode"
+path = "fuzz_targets/wire_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "verify_wrong_context"
+path = "fuzz_targets/verify_wrong_context.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "verify_with_purpose"
+path = "fuzz_targets/verify_with_purpose.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "verify_jws"
+path = "fuzz_targets/verify_jws.rs"
+test = false
+doc = false
+bench = false
+
+# Writes the seed corpus under fuzz/seeds from the same fixed fixtures the
+# targets use: `cargo run --bin gen_seeds` from this directory.
+[[bin]]
+name = "gen_seeds"
+path = "tools/gen_seeds.rs"
+test = false
+doc = false
+bench = false
